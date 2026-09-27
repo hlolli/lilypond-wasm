@@ -121,9 +121,9 @@ test("parallel voices retain independent clocks, with split notes tied across ba
     \new Voice = "low" { e2. f2. }
   >> }`);
   const notes = events(xml);
-  assert.deepEqual(notes.filter(n => n.voice === "high").map(n => [n.midi, n.start, n.duration]),
+  assert.deepEqual(notes.filter(n => n.voice === "s1:n4:high").map(n => [n.midi, n.start, n.duration]),
     [[60, 0, 3], [60, 3, 1], [62, 4, 2]]);
-  assert.deepEqual(notes.filter(n => n.voice === "low").map(n => [n.midi, n.start, n.duration]),
+  assert.deepEqual(notes.filter(n => n.voice === "s1:n3:low").map(n => [n.midi, n.start, n.duration]),
     [[52, 0, 3], [53, 3, 3]]);
   assert.equal((xml.match(/<tie type="start"\/>/g) || []).length, 1);
   assert.equal((xml.match(/<tie type="stop"\/>/g) || []).length, 1);
@@ -170,4 +170,97 @@ test("export-only mode skips engraving but writes the same musical data", async 
   const both = await compile(score);
   const only = await compile('\\include "musicxml-only.ily"\n' + score, undefined, 1, false);
   assert.equal(only, both);
+});
+
+test("voice and dynamic placement commands do not change musical data", async () => {
+  const xml = await compile(String.raw`\score { \new Staff {
+    \voiceOne \dynamicUp c'4\p \voiceTwo \dynamicDown d'4\f
+    \voiceThree e'4 \voiceFour f'4 | \oneVoice \dynamicNeutral g'1
+  } }`);
+  assert.deepEqual(events(xml).map(n => [n.midi, n.start, n.duration]),
+    [[60, 0, 1], [62, 1, 1], [64, 2, 1], [65, 3, 1], [67, 4, 4]]);
+  assert.match(xml, /<dynamics><p\/><\/dynamics>/);
+  assert.match(xml, /<dynamics><f\/><\/dynamics>/);
+});
+
+test("staff changes keep voice clocks and cross-staff ties", async () => {
+  const xml = await compile(String.raw`\score { \new PianoStaff <<
+    \new Staff = "upper" <<
+      \new Voice = "moving" { c'2~ \change Staff = "lower" c'2 |
+        { d'4 \change Staff = "upper" e'4 } f'2 }
+      \new Voice = "fixed" { g'1 a'1 }
+    >>
+    \new Staff = "lower" { \clef bass c1 d1 }
+  >> }`);
+  const notes = events(xml);
+  const moving = notes.filter(n => n.midi === 60 || n.midi === 62 || n.midi === 64 || n.midi === 65);
+  assert.deepEqual(moving.map(n => [n.midi, n.start, n.duration, n.staff]),
+    [[60, 0, 2, "1"], [60, 2, 2, "2"], [62, 4, 1, "2"], [64, 5, 1, "1"], [65, 6, 2, "1"]]);
+  assert.equal(new Set(moving.map(n => n.voice)).size, 1);
+  assert.equal((xml.match(/<tie type="stop"\/>/g) || []).length, 1);
+  assert.deepEqual(notes.filter(n => n.midi === 67 || n.midi === 69).map(n => n.staff), ["1", "1"]);
+  assert.match(xml, /<staves>2<\/staves>/);
+});
+
+test("unknown staff targets and actual grace notes still fail", async () => {
+  await compile(String.raw`\score { \new Staff { c'4 \change Staff = "missing" d'4 } }`,
+    /unknown staff target/);
+  await compile(String.raw`\score { \new Staff { \voiceOne \grace c'16 d'4 } }`,
+    /unsupported music GraceMusic/);
+});
+
+test("marks on skips, rests, and text-only tempos survive", async () => {
+  const xml = await compile(String.raw`\score { \new Staff {
+    \time 3/4 \tempo "Lent et douloureux"
+    s4^\markup { Lent et douloureux }\p\< r2\! |
+    c'4-1 d'4-2 e'4-3
+  } }`);
+  assert.deepEqual(events(xml).map(n => n.start), [3, 4, 5]);
+  assert.match(xml, /<words>Lent et douloureux<\/words>/);
+  assert.match(xml, /<dynamics><p\/><\/dynamics>/);
+  assert.match(xml, /<wedge type="crescendo"/);
+  assert.match(xml, /<wedge type="stop"/);
+  assert.match(xml, /<fingering>1<\/fingering>/);
+});
+
+test("explicit bar lines survive, and repeat glyphs cannot silently lose repeats", async () => {
+  const xml = await compile(String.raw`\score { \new Staff { c'1 \bar "||" d'1 \bar "|." } }`);
+  assert.match(xml, /<barline location="right"><bar-style>light-light<\/bar-style><\/barline>/);
+  assert.match(xml, /<barline location="right"><bar-style>light-heavy<\/bar-style><\/barline>/);
+  await compile(String.raw`\score { \new Staff { c'1 \bar ":|." } }`, /unsupported bar line/);
+  const repeated = await compile(String.raw`\score { \new Staff { \repeat volta 2 { c'1 \bar "||" } } }`);
+  assert.equal((repeated.match(/<barline location="right">/g) || []).length, 1);
+  assert.match(repeated, /<bar-style>light-light<\/bar-style><repeat direction="backward"/);
+});
+
+test("anonymous split voices do not leak staff changes into siblings or the parent", async () => {
+  const xml = await compile(String.raw`\score { \new PianoStaff <<
+    \new Staff = "up" { \voiceTwo c'4 <<
+      { \change Staff = "down" d'4 e'4 } \\
+      { f'4 g'4 }
+    >> a'4 }
+    \new Staff = "down" { c1 }
+  >> }`);
+  assert.deepEqual(events(xml).filter(n => n.midi >= 60).map(n => [n.midi, n.start, n.staff]),
+    [[60, 0, "1"], [62, 1, "2"], [65, 1, "1"], [64, 2, "2"], [67, 2, "1"], [69, 3, "1"]]);
+});
+
+test("equal voice names on different staves do not join unrelated ties", async () => {
+  const xml = await compile(String.raw`\score { \new PianoStaff <<
+    \new Staff { \new Voice = "melody" { c'2~ c'2 } }
+    \new Staff { \new Voice = "melody" { c'4 d'4 e'4 f'4 } }
+  >> }`);
+  const notes = events(xml);
+  assert.equal(new Set(notes.map(n => n.voice)).size, 2);
+  assert.equal((xml.match(/<tie type="stop"\/>/g) || []).length, 1);
+});
+
+test("source voice names cannot collide with generated parallel voice IDs", async () => {
+  const xml = await compile(String.raw`\score { \new Staff <<
+    \new Voice = "a" << { c'1 } { d'1 } >>
+    \new Voice = "a.2" { e'1 }
+    \new Voice = "2" { f'1 }
+    { g'1 }
+  >> }`);
+  assert.equal(new Set(events(xml).map(n => n.voice)).size, 5);
 });

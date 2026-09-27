@@ -64,6 +64,28 @@ try {
   }, xml);
   assert.deepEqual(notes, [["C", "4"], ["C", "3"], ["D", "4"], ["E", "4"], ["F", "4"], ["D", "3"]]);
   assert.match(xml, /<staves>2<\/staves>/);
+  const crossing = await run(String.raw`\score { \new PianoStaff <<
+    \new Staff = "upper" { \voiceOne \dynamicUp \time 3/4
+      \tempo "Lent" s4^\markup { doux }\p c'2~ |
+      \change Staff = "lower" c'4 \oneVoice d'2 \bar "|."
+    }
+    \new Staff = "lower" { \clef bass \time 3/4 c2. d2. }
+  >> }`, "musicxml");
+  assert.equal(crossing.type, "result", JSON.stringify(crossing));
+  assert.equal(crossing.exitCode, 0);
+  const crossed = crossing.musicxml![0].source;
+  assert.match(crossed, /<words>Lent<\/words>/);
+  assert.match(crossed, /<words>doux<\/words>/);
+  assert.match(crossed, /<tie type="stop"\s*\/>/);
+  assert.match(crossed, /<bar-style>light-heavy<\/bar-style>/);
+  const crossNotes = await page.evaluate(xml => {
+    const doc = new DOMParser().parseFromString(xml, "application/xml");
+    return Array.from(doc.querySelectorAll("note"))
+      .filter(n => n.querySelector("pitch > octave")?.textContent === "4")
+      .map(n => [n.querySelector("staff")?.textContent, n.querySelector("voice")?.textContent]);
+  }, crossed);
+  assert.deepEqual(crossNotes.map(n => n[0]), ["1", "2", "2"]);
+  assert.equal(new Set(crossNotes.map(n => n[1])).size, 1);
   const invalid = await run(String.raw`\score { \new Staff { \grace c'16 d'4 } }`, "musicxml");
   assert.equal(invalid.type, "error");
   assert.match(invalid.diagnostics.join("\n"), /unsupported music GraceMusic/);

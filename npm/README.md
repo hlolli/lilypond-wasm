@@ -81,14 +81,19 @@ LilyPond's resolved music tree, so variables, includes, relative pitch, and
 transposition use the compiler's rules. No Python parser or server is needed.
 
 The initial subset covers pitched notes, chords, rests, skips, voices, piano
-staves, exact tuplet durations, ties, simple repeats, pickups, meter changes,
-major/minor keys, fixed tempos, common dynamics, slurs, articulations, and
-sustain pedal marks. It omits page layout and headers. It exports written
+staves and staff changes, exact tuplet durations, ties, simple repeats, pickups,
+meter changes, major/minor keys, numeric and text-only tempos, common dynamics,
+slurs, articulations, fingerings, text directions, and sustain pedal marks.
+Directions on rests and skips survive. Voice-placement commands affect layout
+only; staff changes keep the voice's identity and ties. Named voice IDs include
+their source staff to keep voices on different staves distinct. Common explicit
+bar lines are supported at measure ends; repeat glyphs alone are not a substitute
+for repeat music. It omits page layout and headers. It exports written
 events, not a predicted performance. A PianoStaff or GrandStaff becomes one
 MusicXML part; other staves become separate parts.
 
 This is not a full MusicXML backend. Grace notes, repeat alternatives, nested repeats,
-tremolos, cross-staff changes, microtones, transposing clefs, custom context
+tremolos, microtones, transposing clefs, custom context
 functions/settings, and music outside parallel part contexts fail with a
 `MusicXML export:` error. Do not use files from a failed compiler run. Plain
 SVG rendering does not enable this exporter and keeps its usual behavior.
