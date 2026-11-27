@@ -85,26 +85,27 @@ staves and staff changes, exact tuplet durations, ties, simple repeats, pickups,
 meter changes, major/minor keys, numeric and text-only tempos, common dynamics,
 slurs, articulations, fingerings, text directions, and sustain pedal marks.
 Directions on rests and skips survive. Voice-placement commands affect layout
-only; staff changes keep the voice's identity and ties. Named voice IDs include
-their source staff to keep voices on different staves distinct. Common explicit
+only. Staff changes keep the voice's identity and ties. Each new named voice
+keeps a distinct ID, even when another voice uses the same name. Common explicit
 bar lines are supported at measure ends; repeat glyphs alone are not a substitute
 for repeat music. It omits page layout and headers. It exports written
 events, not a predicted performance. A PianoStaff or GrandStaff becomes one
 MusicXML part; other staves become separate parts.
 
-This is not a full MusicXML backend. Grace notes, repeat alternatives, nested repeats,
-tremolos, microtones, transposing clefs, custom context
-functions/settings, and music outside parallel part contexts fail with a
+This exporter supports a subset of MusicXML. Grace notes, repeat alternatives,
+nested repeats, tremolos, microtones, pitch octaves outside 0–9, transposing
+clefs, ambiguous context references, custom context functions and settings,
+and music outside parallel part contexts fail with a
 `MusicXML export:` error. Do not use files from a failed compiler run. Plain
 SVG rendering does not enable this exporter and keeps its usual behavior.
 
 For model input without engraving, use `musicxml-only.ily`. The editor worker
 accepts `{type: "musicxml", requestId, source}` and returns
 `musicxml: [{name, source}]` with empty SVG arrays. It skips page layout.
-For both outputs, set `exportMusicXML: true` on a `render` request.
-A failed export returns
-an error, never an apparently successful XML result. The editor UI does not
-yet expose an export button.
+For both outputs, set `exportMusicXML: true` on a `render` request. The worker
+engraves and exports in separate compiler runs using the same copy of the
+source and its includes. A failed export returns an error. The editor UI
+does not yet expose an export button.
 
 Run the export tests with a native compiler or the built WASM package:
 

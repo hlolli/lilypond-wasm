@@ -161,7 +161,8 @@ test("written expression and final pedal release survive without invented notes"
 test("including the module twice exports each bookpart score once", async () => {
   const xml = await compile(String.raw`\include "musicxml.ily"
     \book { \bookpart { \score { \new Staff { c'1 } } }
-            \bookpart { \score { \new Staff { d'1 } } } }`, undefined, 2);
+            \bookpart { \score { \new Staff { d'1 } } }
+            \score { \new Staff { e'1 } } }`, undefined, 3);
   assert.deepEqual(events(xml).map(n => n.midi), [60]);
 });
 
@@ -263,4 +264,69 @@ test("source voice names cannot collide with generated parallel voice IDs", asyn
     { g'1 }
   >> }`);
   assert.equal(new Set(events(xml).map(n => n.voice)).size, 5);
+});
+
+test("chord-wide slurs appear once and individual chord-note marks survive", async () => {
+  const xml = await compile(String.raw`\score { \new Staff {
+    <c'-1 e'-2\p g'-3>4( <d'-1 f'-3 a'-5>4)
+  } }`);
+  assert.equal((xml.match(/<slur type="start"/g) || []).length, 1);
+  assert.equal((xml.match(/<slur type="stop"/g) || []).length, 1);
+  assert.equal((xml.match(/<fingering>/g) || []).length, 6);
+  assert.match(xml, /<dynamics><p\/><\/dynamics>/);
+});
+
+test("slurs in simultaneous voices keep independent identities", async () => {
+  const xml = await compile(String.raw`\score { \new Staff <<
+    \new Voice { c'4( d' e' f') }
+    \new Voice { e4 f( g) a }
+  >> }`);
+  const spans = [...xml.matchAll(/<slur type="(start|stop)" number="(\d+)"/g)]
+    .map(([, type, number]) => [type, number]);
+  assert.deepEqual(spans, [["start", "1"], ["start", "2"], ["stop", "2"], ["stop", "1"]]);
+});
+
+test("a new hairpin or absolute dynamic closes the preceding hairpin", async () => {
+  const xml = await compile(String.raw`\score { \new Staff <<
+    \new Voice { c'4\p\< d'\> e'\f f' }
+    \new Voice { e4\< f g a\! }
+  >> }`);
+  const spans = [...xml.matchAll(/<wedge type="(crescendo|diminuendo|stop)" number="(\d+)"/g)]
+    .map(([, type, number]) => [type, number]);
+  assert.deepEqual(spans, [
+    ["crescendo", "1"], ["crescendo", "2"], ["stop", "1"],
+    ["diminuendo", "1"], ["stop", "1"], ["stop", "2"],
+  ]);
+  assert.match(xml, /<wedge type="stop" number="1"\/><\/direction-type>.*<dynamics><f\/><\/dynamics>/s);
+});
+
+test("newly created staves with the same name stay separate", async () => {
+  const xml = await compile(String.raw`\score { \new PianoStaff <<
+    \new Staff = "same" { c'1 }
+    \new Staff = "same" { e1 }
+  >> }`);
+  assert.match(xml, /<staves>2<\/staves>/);
+  assert.doesNotMatch(xml, /<chord\/>/);
+  assert.deepEqual(events(xml).map(n => [n.midi, n.staff]), [[60, "1"], [52, "2"]]);
+});
+
+test("newly created voices with the same name keep their own ties", async () => {
+  const xml = await compile(String.raw`\score { \new Staff <<
+    \new Voice = "same" { c'2~ c'2 }
+    \new Voice = "same" { c'2 e'2 }
+  >> }`);
+  assert.doesNotMatch(xml, /<chord\/>/);
+  assert.equal(new Set(events(xml).map(n => n.voice)).size, 2);
+  assert.equal((xml.match(/<tie type="stop"\/>/g) || []).length, 1);
+});
+
+test("mid-measure attributes and directions follow earlier notes", async () => {
+  const xml = await compile(String.raw`\score { \new Staff {
+    c'4 \clef bass \tempo "Lent" d'4 e'4 f'4
+  } }`);
+  assert.match(xml, /<step>C<\/step>.*<sign>F<\/sign>.*<words>Lent<\/words>.*<step>D<\/step>/s);
+});
+
+test("octaves beyond the MusicXML range fail with an export error", async () => {
+  await compile(String.raw`\score { \new Staff { c'''''''4 } }`, /pitch octave 10 is out of range/);
 });

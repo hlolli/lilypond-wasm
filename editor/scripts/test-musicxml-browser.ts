@@ -26,28 +26,62 @@ try {
   });
   // A minimal host, so this exercises the worker's public messages directly.
   await page.goto(new URL("index.html", server.url).href);
-  const run = (source: string, type: "render" | "musicxml") => page.evaluate(
-    ({ source, type }) => new Promise<{
-      type: string; musicxml?: Array<{ name: string; source: string }>;
-      exitCode?: number; svgs?: string[]; message?: string; diagnostics: string[];
-    }>((accept, reject) => {
-      const worker = new Worker("./lilypond.worker.js", { type: "module" });
-      const diagnostics: string[] = [];
-      let progress = "Starting worker";
-      const timeout = setTimeout(() => {
-        worker.terminate();
-        reject(new Error(`Worker timeout (${progress}): ${diagnostics.join("\n")}`));
-      }, 60000);
-      worker.onerror = event => { clearTimeout(timeout); worker.terminate(); reject(new Error(event.message)); };
-      worker.onmessage = ({ data }) => {
-        if (data.type === "progress") progress = data.message;
-        if (data.type === "diagnostic") diagnostics.push(data.message);
-        if (data.type === "result" || data.type === "error") {
-          clearTimeout(timeout); worker.terminate(); accept({ ...data, diagnostics });
+  const run = (
+    source: string,
+    type: "render" | "musicxml",
+    folder = false,
+    exportMusicXML = false,
+  ) => page.evaluate(
+    async ({ source, type, folder, exportMusicXML }) => {
+      const request = { type, requestId: 1, source, exportMusicXML };
+      let workspace = {};
+      if (folder) {
+        const storage = await navigator.storage.getDirectory();
+        const workspaceRoot = await storage.getDirectoryHandle("test", { create: true });
+        const inputPath = ["main.ly"];
+        for (const [name, content] of [["main.ly", "{ c'1 }"], ["notes.ily", "melody = { d'1 }"]]) {
+          const handle = await workspaceRoot.getFileHandle(name, { create: true });
+          const writer = await handle.createWritable();
+          await writer.write(content);
+          await writer.close();
         }
-      };
-      worker.postMessage({ type, requestId: 1, source });
-    }), { source, type });
+        workspace = {
+          workspaceRoot,
+          inputPath,
+          openBuffers: [
+            { path: inputPath, content: "{ e'1 }" },
+            { path: ["notes.ily"], content: "melody = { f'1 }" },
+          ],
+        };
+      }
+      return new Promise<{
+        type: string; musicxml?: Array<{ name: string; source: string }>;
+        exitCode?: number; svgs?: string[]; message?: string; diagnostics: string[];
+      }>((accept, reject) => {
+        const worker = new Worker("./lilypond.worker.js", { type: "module" });
+        const diagnostics: string[] = [];
+        let progress = "Starting worker";
+        const timeout = setTimeout(() => {
+          worker.terminate();
+          reject(new Error(`Worker timeout (${progress}): ${diagnostics.join("\n")}`));
+        }, 60000);
+        worker.onerror = event => {
+          clearTimeout(timeout);
+          worker.terminate();
+          reject(new Error(event.message));
+        };
+        worker.onmessage = ({ data }) => {
+          if (data.type === "progress") progress = data.message;
+          if (data.type === "diagnostic") diagnostics.push(data.message);
+          if (data.type === "result" || data.type === "error") {
+            clearTimeout(timeout);
+            worker.terminate();
+            accept({ ...data, diagnostics });
+          }
+        };
+        worker.postMessage({ ...request, ...workspace });
+      });
+    }, { source, type, folder, exportMusicXML });
   const source = String.raw`\version "2.27.2"
     tune = \relative c' { \time 3/4 \tempo 4 = 90 c4\p d e | f2. }
     \score { \new PianoStaff << \new Staff \tune \new Staff { \clef bass c2. d2. } >> }`;
@@ -86,10 +120,21 @@ try {
   }, crossed);
   assert.deepEqual(crossNotes.map(n => n[0]), ["1", "2", "2"]);
   assert.equal(new Set(crossNotes.map(n => n[1])).size, 1);
+  const folder = await run(String.raw`\include "musicxml.ily"
+    \include "notes.ily"
+    \score { \new Staff \melody }`, "render", true, true);
+  assert.equal(folder.type, "result", JSON.stringify(folder));
+  assert.equal(folder.svgs?.length, 1);
+  assert.equal(folder.musicxml?.length, 1);
+  assert.match(folder.musicxml![0].source, /<step>F<\/step>/);
   const invalid = await run(String.raw`\score { \new Staff { \grace c'16 d'4 } }`, "musicxml");
   assert.equal(invalid.type, "error");
   assert.match(invalid.diagnostics.join("\n"), /unsupported music GraceMusic/);
   assert.equal(invalid.musicxml, undefined);
+  const missing = await run(String.raw`#(call-with-output-file
+    "/render-output/other.musicxml" (lambda (port) (display "unrelated" port)))`, "musicxml");
+  assert.equal(missing.type, "error");
+  assert.match(missing.message ?? "", /wrote no MusicXML score/);
   assert.deepEqual(remote, []);
   console.log("Browser MusicXML export and strict failure passed, using local resources only.");
 } finally {

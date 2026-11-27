@@ -223,7 +223,7 @@ function accountWorkspaceFile(
 }
 
 async function mirrorDirectory(
-  fs: ReturnType<typeof makeFileSystem>,
+  fileSystems: Array<ReturnType<typeof makeFileSystem>>,
   directory: FileSystemDirectoryHandle,
   guestRoot: string,
   totals: WorkspaceCopyTotals,
@@ -256,25 +256,26 @@ async function mirrorDirectory(
           `The workspace render copy exceeds ${workspaceDirectoryLimit} folders.`,
         );
       }
-      fs.mkdirSync(guestPath, { recursive: true });
-      await mirrorDirectory(fs, handle, guestPath, totals, depth + 1);
+      for (const fs of fileSystems) {
+        fs.mkdirSync(guestPath, { recursive: true });
+      }
+      await mirrorDirectory(fileSystems, handle, guestPath, totals, depth + 1);
       continue;
     }
 
     const file = await handle.getFile();
     accountWorkspaceFile(totals, guestPath, file.size);
 
-    fs.mkdirSync(guestRoot, { recursive: true });
-    fs.writeFileSync(
-      guestPath,
-      new Uint8Array(await file.arrayBuffer()),
-    );
+    const content = new Uint8Array(await file.arrayBuffer());
+    for (const fs of fileSystems) {
+      fs.writeFileSync(guestPath, content);
+    }
   }
 }
 
 async function mountRenderInput(
   request: RenderRequest,
-  fs: ReturnType<typeof makeFileSystem>,
+  fileSystems: Array<ReturnType<typeof makeFileSystem>>,
 ) {
   if (!request.workspaceRoot || !request.inputPath) {
     const inputPath = "/work/main.ly";
@@ -284,7 +285,9 @@ async function mountRenderInput(
         `The scratchpad source exceeds ${workspaceByteLimit / 1024 / 1024} MiB.`,
       );
     }
-    fs.writeFileSync(inputPath, source);
+    for (const fs of fileSystems) {
+      fs.writeFileSync(inputPath, source);
+    }
     return inputPath;
   }
 
@@ -296,23 +299,32 @@ async function mountRenderInput(
     fileSizes: new Map(),
   };
   await mirrorDirectory(
-    fs,
+    fileSystems,
     request.workspaceRoot,
     "/workspace",
     totals,
     0,
   );
 
-  for (const buffer of request.openBuffers ?? []) {
-    const guestPath = safeWorkspacePath(buffer.path);
+  function writeBuffer(guestPath: string, source: string) {
     const separator = guestPath.lastIndexOf("/");
-    const content = textEncoder.encode(buffer.content);
+    const content = textEncoder.encode(source);
     accountWorkspaceFile(totals, guestPath, content.byteLength);
-    fs.mkdirSync(guestPath.slice(0, separator), { recursive: true });
-    fs.writeFileSync(guestPath, content);
+    for (const fs of fileSystems) {
+      fs.mkdirSync(guestPath.slice(0, separator), { recursive: true });
+      fs.writeFileSync(guestPath, content);
+    }
   }
 
-  return safeWorkspacePath(request.inputPath);
+  const inputPath = safeWorkspacePath(request.inputPath);
+  for (const buffer of request.openBuffers ?? []) {
+    const guestPath = safeWorkspacePath(buffer.path);
+    if (guestPath !== inputPath) {
+      writeBuffer(guestPath, buffer.content);
+    }
+  }
+  writeBuffer(inputPath, request.source);
+  return inputPath;
 }
 
 function outputOrder(left: string, right: string) {
@@ -329,79 +341,103 @@ async function render(request: RenderRequest) {
 
   try {
     let { bytes, files } = await loadRuntimeFiles(requestId);
+    const engrave = request.type === "render";
+    const exportMusicXML = request.type === "musicxml" || request.exportMusicXML;
+    const renderBoth = engrave && exportMusicXML;
     const fs = makeFileSystem(requestId, bytes, files);
+    const musicxmlFs = renderBoth ? makeFileSystem(requestId, bytes, files) : fs;
     bytes = new Uint8Array();
     files = [];
-    const inputPath = await mountRenderInput(request, fs);
+    const inputPath = await mountRenderInput(request, renderBoth ? [fs, musicxmlFs] : [fs]);
     const inputDirectory =
       inputPath.slice(0, inputPath.lastIndexOf("/")) || "/work";
 
-    const wasi = new WASI({
-      version: "preview1",
-      args: [
-        runtimeRequirements.argv0,
-        "-dbackend=svg",
-        "-djob-count=1",
-        "-dpoint-and-click=#f",
-        "-drandom-seed=1",
-        ...(request.type === "musicxml"
-          ? ["-dinclude-settings=musicxml-only.ily"]
-          : request.exportMusicXML ? ["-dinclude-settings=musicxml.ily"] : []),
-        "--formats=svg",
-        "-I",
-        inputDirectory,
-        "-o",
-        "/render-output/score",
-        inputPath,
-      ],
-      env: { ...runtimeEnvironment },
-      preopens: {
-        "/work": "/work",
-        "/workspace": "/workspace",
-        "/render-output": "/render-output",
-        "/lilypond": "/lilypond",
-        "/guile-ccache": "/guile-ccache",
-        "/lilypond-lib": "/lilypond-lib",
-      },
-      fs,
-      returnOnExit: true,
-      print: (message) => {
-        postDiagnostic(requestId, "info", "stdout", message);
-      },
-      printErr: (message) => {
-        const level = /\b(?:error|fatal)\b/i.test(message)
-          ? "error"
-          : /\bwarning\b/i.test(message)
-            ? "warning"
-            : "info";
-        postDiagnostic(requestId, level, "stderr", message);
-      },
-    });
-
     postProgress(requestId, "Compiling the WebAssembly module");
     const wasmResponse = await fetchChecked(lilypondWasmUrl);
-    const { instance } = await WebAssembly.instantiateStreaming(
-      wasmResponse,
-      wasi.getImportObject(),
-    );
+    const module = await WebAssembly.compileStreaming(wasmResponse);
 
-    postProgress(requestId, request.type === "musicxml" ? "Exporting MusicXML" : "Engraving the score");
-    const exitCode = await wasi.start(instance);
-    if (exitCode !== 0 && (request.type === "musicxml" || request.exportMusicXML)) {
-      throw new Error(`MusicXML export failed (LilyPond exit ${exitCode}). See the compiler diagnostics.`);
+    async function runCompiler(
+      fs: ReturnType<typeof makeFileSystem>,
+      message: string,
+      settings?: string,
+    ) {
+      const wasi = new WASI({
+        version: "preview1",
+        args: [
+          runtimeRequirements.argv0,
+          "-dbackend=svg",
+          "-djob-count=1",
+          "-dpoint-and-click=#f",
+          "-drandom-seed=1",
+          ...(settings ? [`-dinclude-settings=${settings}`] : []),
+          "--formats=svg",
+          "-I",
+          inputDirectory,
+          "-o",
+          "/render-output/score",
+          inputPath,
+        ],
+        env: { ...runtimeEnvironment },
+        preopens: {
+          "/work": "/work",
+          "/workspace": "/workspace",
+          "/render-output": "/render-output",
+          "/lilypond": "/lilypond",
+          "/guile-ccache": "/guile-ccache",
+          "/lilypond-lib": "/lilypond-lib",
+        },
+        fs,
+        returnOnExit: true,
+        print: (text) => {
+          postDiagnostic(requestId, "info", "stdout", text);
+        },
+        printErr: (text) => {
+          const level = /\b(?:error|fatal)\b/i.test(text)
+            ? "error"
+            : /\bwarning\b/i.test(text)
+              ? "warning"
+              : "info";
+          postDiagnostic(requestId, level, "stderr", text);
+        },
+      });
+      const instance = await WebAssembly.instantiate(module, wasi.getImportObject());
+      postProgress(requestId, message);
+      return wasi.start(instance);
+    }
+
+    // Browser WASI can hang in page layout after exporting MusicXML in-process.
+    // Separate the passes while reading the selected source and its includes once.
+    let exitCode: number | undefined;
+    if (engrave) {
+      const settings = renderBoth ? "/work/engraving-only.ily" : undefined;
+      if (settings) {
+        fs.writeFileSync(settings, "#(ly:parser-define! 'wmx:disabled #t)");
+      }
+      exitCode = await runCompiler(fs, "Engraving the score", settings);
+      if (renderBoth && exitCode !== 0) {
+        throw new Error(`Engraving failed (LilyPond exit ${exitCode}). See the compiler diagnostics.`);
+      }
+    }
+    if (exportMusicXML) {
+      exitCode = await runCompiler(musicxmlFs, "Exporting MusicXML", "musicxml-only.ily");
+      if (exitCode !== 0) {
+        throw new Error(`MusicXML export failed (LilyPond exit ${exitCode}). See the compiler diagnostics.`);
+      }
     }
     const outputEntries = fs.readdirSync("/render-output") as string[];
-    const outputFiles = outputEntries
-      .filter((name) => /^score(?:-\d+)?\.svg$/.test(name))
-      .sort(outputOrder);
+    const outputFiles = engrave
+      ? outputEntries.filter((name) => /^score(?:-\d+)?\.svg$/.test(name)).sort(outputOrder)
+      : [];
+    const musicxmlFiles = musicxmlFs.readdirSync("/render-output")
+      .filter((name) => /^score(?:-\d+)?\.musicxml$/.test(name))
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
-    if (outputFiles.length === 0 && request.type !== "musicxml") {
+    if (engrave && outputFiles.length === 0) {
       throw new Error(
         `LilyPond exited with code ${exitCode ?? "unknown"} and wrote no SVG.`,
       );
     }
-    if ((request.type === "musicxml" || request.exportMusicXML)
-        && !outputEntries.some((name) => name.endsWith(".musicxml"))) {
+    if (exportMusicXML && musicxmlFiles.length === 0) {
       throw new Error("LilyPond wrote no MusicXML score.");
     }
 
@@ -438,13 +474,10 @@ async function render(request: RenderRequest) {
       files: outputFiles,
       svgs,
       scores,
-      musicxml: outputEntries
-        .filter((name) => /^score(?:-\d+)?\.musicxml$/.test(name))
-        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-        .map((name) => ({
-          name,
-          source: String(fs.readFileSync(`/render-output/${name}`, "utf8")),
-        })),
+      musicxml: musicxmlFiles.map((name) => ({
+        name,
+        source: String(musicxmlFs.readFileSync(`/render-output/${name}`, "utf8")),
+      })),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
