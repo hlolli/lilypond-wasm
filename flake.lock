@@ -3,16 +3,16 @@
     "lilypond": {
       "flake": false,
       "locked": {
-        "lastModified": 1784965527,
-        "narHash": "sha256-qIpiyq9aNJ6EmAs36yHdRhJm7h0IrEaXntyVIjjsZsE=",
+        "lastModified": 1794757018,
+        "narHash": "sha256-Bu+xLMXRxlvZs0CM3EcJ14yUDtoqatz7RRJDWE+jEvs=",
         "owner": "lilypond",
         "repo": "lilypond",
-        "rev": "9c1e4dc760f6de0e4fdb762f6d5b124baa0f3a17",
+        "rev": "964b961c59668b22dcaeb2a6716cdbb527f0be79",
         "type": "gitlab"
       },
       "original": {
         "owner": "lilypond",
-        "ref": "master",
+        "ref": "v2.27.5",
         "repo": "lilypond",
         "type": "gitlab"
       }

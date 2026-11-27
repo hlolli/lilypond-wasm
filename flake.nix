@@ -5,7 +5,7 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
     lilypond = {
-      url = "gitlab:lilypond/lilypond/master";
+      url = "gitlab:lilypond/lilypond/v2.27.5";
       flake = false;
     };
 

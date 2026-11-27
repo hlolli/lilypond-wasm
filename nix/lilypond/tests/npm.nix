@@ -42,6 +42,7 @@ runCommand "lilypond-wasm-npm-smoke-${lilypondNpmTarball.version}"
     work/lily-lib \
     work/tmp
 
+  runtime_path=${lib.escapeShellArg "runtime/lilypond/${lilypondAssets.version}"}
   tarball=${lib.escapeShellArg lilypondNpmTarball.tarballName}
   cp "${lilypondNpmTarball}/$tarball" "pack/$tarball"
 
@@ -78,12 +79,12 @@ runCommand "lilypond-wasm-npm-smoke-${lilypondNpmTarball.version}"
   check_release_manifest "$unpacked_package_dir/package.json"
 
   test -s "$unpacked_package_dir/dist/lilypond.wasm"
-  test -s "$unpacked_package_dir/runtime/lilypond/2.27.2/ly/init.ly"
-  test -s "$unpacked_package_dir/runtime/lilypond/2.27.2/ly/lpcs.ily"
+  test -s "$unpacked_package_dir/$runtime_path/ly/init.ly"
+  test -s "$unpacked_package_dir/$runtime_path/ly/lpcs.ily"
   test -s \
-    "$unpacked_package_dir/runtime/lilypond/2.27.2/scm/lpcs/core.scm"
+    "$unpacked_package_dir/$runtime_path/scm/lpcs/core.scm"
   test -s \
-    "$unpacked_package_dir/runtime/lilypond/2.27.2/scm/lpcs/lilypond.scm"
+    "$unpacked_package_dir/$runtime_path/scm/lpcs/lilypond.scm"
   test -s "$unpacked_package_dir/runtime/guile-ccache/ice-9/boot-9.go"
   test -s \
     "$unpacked_package_dir/runtime/lilypond-lib/ccache/lily/lily.go"
@@ -205,7 +206,7 @@ runCommand "lilypond-wasm-npm-smoke-${lilypondNpmTarball.version}"
   cp ${../../../npm/test/musicxml.test.mjs} consumer/musicxml.test.mjs
   cp ${../../../npm/test/read-musicxml.py} consumer/read-musicxml.py
   LILYPOND_WASM_PACKAGE="$package_dir" \
-    LILYPOND_MUSICXML_INCLUDE="$package_dir/runtime/lilypond/2.27.2/ly" \
+    LILYPOND_MUSICXML_INCLUDE="$package_dir/$runtime_path/ly" \
     node --test consumer/musicxml.test.mjs
 
   # Make source fallback fail, while keeping source times valid for the
@@ -214,7 +215,7 @@ runCommand "lilypond-wasm-npm-smoke-${lilypondNpmTarball.version}"
     "$package_dir/runtime/lilypond-lib/ccache/lily/"*.go
   do
     module_name="$(basename "$bytecode" .go)"
-    source_file="$package_dir/runtime/lilypond/2.27.2/scm/lily/$module_name.scm"
+    source_file="$package_dir/$runtime_path/scm/lily/$module_name.scm"
     printf '%s\n' \
       '(error "packaged LilyPond bytecode cache was not used")' \
       > "$source_file"
@@ -224,7 +225,7 @@ runCommand "lilypond-wasm-npm-smoke-${lilypondNpmTarball.version}"
     "$package_dir/runtime/lilypond-lib/ccache/lpcs/"*.go
   do
     module_name="$(basename "$bytecode" .go)"
-    source_file="$package_dir/runtime/lilypond/2.27.2/scm/lpcs/$module_name.scm"
+    source_file="$package_dir/$runtime_path/scm/lpcs/$module_name.scm"
     printf '%s\n' \
       '(error "packaged LPCS bytecode cache was not used")' \
       > "$source_file"
@@ -249,6 +250,7 @@ runCommand "lilypond-wasm-npm-smoke-${lilypondNpmTarball.version}"
   grep -F ">text</tspan>" work/smoke.svg
   grep -F ">works.</tspan>" work/smoke.svg
 
+  rm work/smoke.svg
   cp ${./plugin.ly} work/plugin.ly
 
   WASMTIME_BIN="${wasmtime}/bin/wasmtime" \

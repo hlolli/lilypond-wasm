@@ -1,4 +1,4 @@
-\version "2.27.2"
+\version "2.27.5"
 \include "lpcs.ily"
 
 \csoundExportOptions #'(

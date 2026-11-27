@@ -20,7 +20,7 @@ listed here.
 
 | Part | Pinned version | License | Copied terms | Upstream |
 | --- | --- | --- | --- | --- |
-| LilyPond | 2.27.2, commit `9c1e4dc760f6de0e4fdb762f6d5b124baa0f3a17` | GPL-3.0-or-later | [`lilypond`](third-party/licenses/lilypond) | [LilyPond](https://gitlab.com/lilypond/lilypond) |
+| LilyPond | 2.27.5, commit `964b961c59668b22dcaeb2a6716cdbb527f0be79` | GPL-3.0-or-later | [`lilypond`](third-party/licenses/lilypond) | [LilyPond](https://gitlab.com/lilypond/lilypond) |
 | Boehm GC | 8.2.12 | Boehm-GC | [`boehm-gc`](third-party/licenses/boehm-gc) | [Boehm GC](https://github.com/ivmai/bdwgc) |
 | Expat | 2.8.2 | MIT | [`expat`](third-party/licenses/expat) | [Expat](https://libexpat.github.io/) |
 | Fontconfig | 2.18.1 | LicenseRef-Fontconfig | [`fontconfig`](third-party/licenses/fontconfig) | [Fontconfig](https://www.freedesktop.org/wiki/Software/fontconfig/) |

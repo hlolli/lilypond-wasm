@@ -19,7 +19,7 @@
   stdenv,
   zlib,
 }: let
-  lilypondVersion = "2.27.2";
+  lilypondVersion = "2.27.5";
   requiredFinalWasmOptFlags =
     lib.unique
     (guile.requiredFinalWasmOptFlags ++ pango.requiredFinalWasmOptFlags);

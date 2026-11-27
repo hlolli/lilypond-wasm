@@ -1,5 +1,5 @@
 {
-  "lilypondVersion": "2.27.2",
+  "lilypondVersion": "2.27.5",
   "guileVersion": "3.0.11",
   "wasi": "preview1",
   "wasm": "dist/lilypond.wasm",
@@ -13,7 +13,7 @@
     "/lilypond-lib"
   ],
   "mounts": {
-    "/lilypond": "runtime/lilypond/2.27.2",
+    "/lilypond": "runtime/lilypond/2.27.5",
     "/guile-ccache": "runtime/guile-ccache",
     "/lilypond-lib": "runtime/lilypond-lib"
   },

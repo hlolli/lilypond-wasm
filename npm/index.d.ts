@@ -1,4 +1,4 @@
-export declare const lilypondVersion: "2.27.2";
+export declare const lilypondVersion: "2.27.5";
 export declare const guileVersion: "3.0.11";
 export declare const wasmMetadataSection: "lilypond-wasm.metadata";
 

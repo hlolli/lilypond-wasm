@@ -29,7 +29,7 @@ assert.equal(
   metadata.notices,
   "https://github.com/hlolli/lilypond-wasm/blob/main/THIRD_PARTY_NOTICES.md",
 );
-assert.equal(metadata.versions.lilypond, "2.27.2");
+assert.equal(metadata.versions.lilypond, "2.27.5");
 assert.equal(metadata.versions.guile, "3.0.11");
 assert.equal(
   metadata.lilypondSource.repository,

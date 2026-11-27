@@ -1,4 +1,4 @@
-\version "2.27.2"
+\version "2.27.5"
 
 % Load the SVG modules explicitly, then run a small score through the full
 % parse, layout, page-breaking, font, and SVG output path.

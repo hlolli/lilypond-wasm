@@ -2,7 +2,7 @@ const packageRootUrl = new URL("./", import.meta.url);
 
 const resolvePackageFile = (path) => new URL(path, packageRootUrl);
 
-export const lilypondVersion = "2.27.2";
+export const lilypondVersion = "2.27.5";
 export const guileVersion = "3.0.11";
 export const wasmMetadataSection = "lilypond-wasm.metadata";
 

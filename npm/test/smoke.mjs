@@ -18,7 +18,7 @@ import {
 
 const manifest = JSON.parse(await readFile(runtimeManifestUrl, "utf8"));
 
-assert.equal(lilypondVersion, "2.27.2");
+assert.equal(lilypondVersion, "2.27.5");
 assert.equal(guileVersion, "3.0.11");
 assert.equal(manifest.lilypondVersion, lilypondVersion);
 assert.equal(manifest.guileVersion, guileVersion);
