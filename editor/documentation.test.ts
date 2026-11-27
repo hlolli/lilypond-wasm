@@ -1,3 +1,4 @@
+import { version as lilypondPackageVersion } from "@hlolli/lilypond-wasm/package.json";
 import { describe, expect, test } from "bun:test";
 import { documentationContext, EditorDocumentation } from "./documentation";
 
@@ -7,6 +8,7 @@ describe("editor documentation", () => {
     const context = documentationContext(base);
     expect(context.default_instrument.name).toBe("hlolli_wg_piano");
     expect(context.default_instrument.plugin_url).toBe(`${base}plugins/hlolli_wg_piano.wasm`);
+    expect(context.versions.lilypond_wasm).toBe(lilypondPackageVersion);
     expect(context.versions.lpcs_revision).toHaveLength(40);
     expect(context.documents.find(doc => doc.id === "piano")?.local_url).toStartWith(base);
     expect(context.documents.find(doc => doc.id === "lilypond-notation")?.available_in_tab).toBe(false);

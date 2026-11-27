@@ -1,4 +1,5 @@
 import { lilypondVersion } from "@hlolli/lilypond-wasm";
+import lilypondPackage from "@hlolli/lilypond-wasm/package.json";
 import piano from "./plugins/hlolli_wg_piano/manifest.json";
 import { WebMcpActionError } from "./webmcp";
 
@@ -24,7 +25,7 @@ export function documentationContext(baseUrl: string) {
   return {
     versions: {
       lilypond: lilypondVersion,
-      lilypond_wasm: "0.1.0-alpha.4",
+      lilypond_wasm: lilypondPackage.version,
       csound_browser: piano.csound_browser,
       piano_revision: piano.revision,
       lpcs_revision: lpcsRevision,
