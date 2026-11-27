@@ -58,6 +58,12 @@ try {
     await csoundGate;
     await route.continue();
   });
+  let releaseLilyPond!: () => void;
+  const lilyPondGate = new Promise<void>(resolve => { releaseLilyPond = resolve; });
+  await page.route("**/dist/lilypond.wasm", async route => {
+    await lilyPondGate;
+    await route.continue();
+  });
   await page.goto(process.env.WEBMCP_TEST_URL ?? server.url.href);
   await page.waitForFunction(async () => {
     const context = (document as Document & { modelContext?: BrowserModelContext }).modelContext;
@@ -92,7 +98,14 @@ try {
   // Allow media playback through a real click, without an autoplay override.
   await page.locator("h1").click();
   await page.locator("#render-button:enabled").waitFor();
-  assert.equal((await call("render_score")).ok, true);
+  const firstRender = call("render_score");
+  await page.locator("#render-button[data-action=cancel]").waitFor();
+  await page.locator("#scratch-orchestra-file").click();
+  await page.locator(".cm-content").focus();
+  await page.keyboard.insertText("; Orchestra edited while engraving\n");
+  assert.match((await call("read_workspace")).orchestra.source, /Orchestra edited while engraving/);
+  releaseLilyPond();
+  assert.equal((await firstRender).ok, true);
   const ready = await call("read_workspace");
   assert.equal(ready.render_state, "rendered");
   assert.equal(ready.has_csound_score, true);

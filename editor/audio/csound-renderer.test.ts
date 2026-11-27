@@ -18,6 +18,7 @@ class FakeCsound {
   async getNchnls() { return 2; }
   compileResult = 0;
   startResult = 0;
+  startGate: Promise<void> | null = null;
   resetResult = 0;
   resetGate: Promise<void> | null = null;
   endRender = true;
@@ -62,6 +63,7 @@ class FakeCsound {
         this.emit("renderEnded");
       });
     }
+    await this.startGate;
     return this.startResult;
   }
 
@@ -147,6 +149,26 @@ describe("renderScoreToWav", () => {
       }),
     ).rejects.toMatchObject({ name: "TimeoutError" });
     expect(fake.calls).toContain("stop");
+    expect(fake.calls.at(-1)).toBe("terminate");
+  });
+
+  test("reports realtime output even if the performance ends before start resolves", async () => {
+    const fake = new FakeCsound();
+    const { promise: start, resolve: finishStart } = Promise.withResolvers<void>();
+    fake.startGate = start;
+    fake.endRender = false;
+    const rendering = renderScoreToWav(score, STARTER_ORCHESTRA, {
+      createCsound: async () => fake.asCsound(),
+    });
+
+    while (!fake.calls.includes("start")) {
+      await Promise.resolve();
+    }
+    fake.emit("realtimePerformanceEnded");
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    finishStart();
+
+    await expect(rendering).rejects.toThrow("Csound used real-time output");
     expect(fake.calls.at(-1)).toBe("terminate");
   });
 

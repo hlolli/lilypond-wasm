@@ -138,20 +138,16 @@ export async function renderScoreToWav(
       csound.on("message", onMessage);
     }
 
-    let resolveRender: (() => void) | undefined;
-    let rejectRender: ((error: Error) => void) | undefined;
-    const rendered = new Promise<void>((resolve, reject) => {
+    let resolveRender: ((mode: "offline" | "realtime") => void) | undefined;
+    const rendered = new Promise<"offline" | "realtime">((resolve) => {
       resolveRender = resolve;
-      rejectRender = reject;
     });
     onRenderEnded = () => {
       renderEnded = true;
-      resolveRender?.();
+      resolveRender?.("offline");
     };
     onRealtimeEnded = () => {
-      rejectRender?.(
-        new Error("Csound used real-time output instead of writing a WAV file."),
-      );
+      resolveRender?.("realtime");
     };
     csound.on("renderEnded", onRenderEnded);
     csound.on("realtimePerformanceEnded", onRealtimeEnded);
@@ -182,7 +178,10 @@ export async function renderScoreToWav(
       throw new Error(`Csound could not render the score (code ${startResult}).`);
     }
 
-    await raceWithAbort(rendered, operation.signal);
+    const outputMode = await raceWithAbort(rendered, operation.signal);
+    if (outputMode === "realtime") {
+      throw new Error("Csound used real-time output instead of writing a WAV file.");
+    }
     // Read the actual format before reset clears the orchestra settings.
     const [sampleRate, channels] = await raceWithAbort(
       Promise.all([csound.getSr(), csound.getNchnls()]),

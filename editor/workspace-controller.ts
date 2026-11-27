@@ -459,14 +459,6 @@ export class WorkspaceController {
     return file !== null && file.name.toLocaleLowerCase("en-US").endsWith(".ly");
   }
 
-  editorChangeAffectsRender() {
-    if (this.mode === "scratchpad") {
-      return this.scratchpadFiles.activeFileName === "main.ly";
-    }
-    const file = getActiveFile(this.state);
-    return file !== null && isLilyPondFile(file.name);
-  }
-
   getScratchpadRenderSource() {
     return this.scratchpadFiles.states["main.ly"].doc.toString();
   }

@@ -16,7 +16,7 @@ window.render = async (sampleRate, channels, amplitude) => Array.from(await rend
 ksmps = 16
 nchnls = \${channels}
 0dbfs = 1
-instr 17
+instr 16, 17; shared instrument
 aSignal oscili \${amplitude}, 440
 out aSignal\${channels === 2 ? ', aSignal' : ''}
 endin\`,

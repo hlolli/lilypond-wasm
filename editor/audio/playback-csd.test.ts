@@ -62,4 +62,10 @@ describe("createPlaybackCsd", () => {
       "define instrument 17",
     );
   });
+
+  test("accepts instrument 17 within a shared declaration and before a comment", () => {
+    for (const declaration of ["instr 17, 18", "instr 16, 17; alias", "instr 17; comment"]) {
+      expect(createPlaybackCsd(score, `${declaration}\nendin`)).toContain(declaration);
+    }
+  });
 });

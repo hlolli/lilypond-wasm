@@ -1,6 +1,7 @@
 import { commands, type Tree } from "@yowasp/clang";
 import { resolve } from "node:path";
 import { createHash } from "node:crypto";
+import { readWasmLayout } from "./wasm-layout";
 
 const globalBase = 128 * 1024 * 1024;
 const tableBase = 4096;
@@ -25,11 +26,13 @@ export async function buildPiano(outputRoot: string) {
     throw new Error("Piano source does not match its pinned manifest");
   }
   const sdkRoot = resolve(root, "node_modules/@csound/wasm-bin/lib");
-  const host = await WebAssembly.compile(await Bun.file(resolve(sdkRoot, "csound.wasm")).arrayBuffer());
-  type SizedImport = WebAssembly.ModuleImportDescriptor & { type?: { minimum: number } };
-  type SizedExport = WebAssembly.ModuleExportDescriptor & { type?: { minimum: number } };
-  const table = (WebAssembly.Module.exports(host) as SizedExport[]).find(item => item.kind === "table");
-  if (table?.type?.minimum !== hostTableEntries) throw new Error("Csound host table changed; update the piano build layout");
+  const host = new Uint8Array(await Bun.file(resolve(sdkRoot, "csound.wasm")).arrayBuffer());
+  await WebAssembly.compile(host);
+  const hostLayout = readWasmLayout(host);
+  const hostTable = hostLayout.exportedTables.get("__indirect_function_table");
+  if (hostTable?.minimum !== hostTableEntries) {
+    throw new Error("Csound host table changed; update the piano build layout");
+  }
 
   const archive = Bun.gunzipSync(new Uint8Array(await Bun.file(resolve(sdkRoot, "csound-plugin-sdk.tar.gz")).arrayBuffer()));
   const headers: Tree = {};
@@ -59,10 +62,12 @@ export async function buildPiano(outputRoot: string) {
   const wasm = files["piano.wasm"];
   if (!(wasm instanceof Uint8Array)) throw new Error("Piano compiler produced no WASM");
   const module = await WebAssembly.compile(wasm);
-  const imports = WebAssembly.Module.imports(module) as SizedImport[];
-  const memory = imports.find(item => item.kind === "memory")?.type?.minimum;
-  const functions = imports.find(item => item.kind === "table")?.type?.minimum;
-  if (!memory || !functions || imports.some(item => item.module !== "env")) {
+  const { importedMemories, importedTables } = readWasmLayout(wasm);
+  const memory = importedMemories[0]?.minimum ?? 0;
+  const functions = importedTables[0]?.minimum ?? 0;
+  if (importedMemories.length !== 1 || importedTables.length !== 1 ||
+      memory * 65536 <= globalBase || functions < tableBase ||
+      WebAssembly.Module.imports(module).some(item => item.module !== "env")) {
     throw new Error("Piano plugin has an unsupported memory, table, or host import");
   }
   // The pinned Csound loader reads this dylink section to grow shared memory/table.

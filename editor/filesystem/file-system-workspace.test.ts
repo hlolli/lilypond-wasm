@@ -304,6 +304,34 @@ describe("FileSystemWorkspace", () => {
     });
   });
 
+  test("can open another folder even when invalid saved data cannot be cleared", async () => {
+    const root = new MockDirectoryHandle("Scores");
+    const store = new class extends MemoryHandleStore {
+      override async clear() {
+        throw new Error("IndexedDB unavailable");
+      }
+    }();
+    const { workspace } = makeWorkspace(root, store);
+    store.record = {
+      workspaceId: "broken",
+      name: "Missing",
+      handle: {
+        kind: "directory",
+        queryPermission: async () => {
+          throw new DOMException("missing", "NotFoundError");
+        },
+      } as unknown as FileSystemDirectoryHandle,
+      savedAt: 1,
+    };
+
+    expect(await workspace.restoreRemembered()).toMatchObject({
+      status: "invalid",
+      error: { code: "database-failed" },
+    });
+    expect(workspace.getWorkspace()).toBeNull();
+    expect(await workspace.connect()).toMatchObject({ name: "Scores" });
+  });
+
   test("keeps the workspace id when the same folder is picked again", async () => {
     const root = new MockDirectoryHandle("Scores");
     const setup = makeWorkspace(root);

@@ -305,14 +305,12 @@ export class FileSystemWorkspace {
       record.handle?.kind !== "directory" ||
       typeof record.workspaceId !== "string"
     ) {
-      await this.handleStore.clear();
-      return {
-        status: "invalid",
-        error: new WorkspaceError(
+      return this.clearInvalidRememberedHandle(
+        new WorkspaceError(
           "invalid-handle",
           "The saved folder handle is no longer valid.",
         ),
-      };
+      );
     }
 
     this.record = record;
@@ -347,11 +345,24 @@ export class FileSystemWorkspace {
         mapped.code === "invalid-handle" ||
         mapped.code === "entry-not-found"
       ) {
-        await this.handleStore.clear(record.workspaceId);
-        this.record = null;
+        return this.clearInvalidRememberedHandle(mapped, record.workspaceId);
       }
       return { status: "invalid", error: mapped };
     }
+  }
+
+  private async clearInvalidRememberedHandle(
+    error: WorkspaceError,
+    workspaceId?: string,
+  ): Promise<RestoreWorkspaceResult> {
+    this.record = null;
+    this.recordPersisted = false;
+    try {
+      await this.handleStore.clear(workspaceId);
+    } catch (storageError) {
+      return { status: "invalid", error: mapWorkspaceError(storageError, "database") };
+    }
+    return { status: "invalid", error };
   }
 
   async reconnect(): Promise<WorkspaceDescriptor> {

@@ -325,13 +325,6 @@ function createEditorState(content: string, fileName: string) {
     syntaxHighlighting(sourceHighlightStyle),
     EditorView.lineWrapping,
     EditorView.updateListener.of((update) => {
-      if (
-        update.docChanged &&
-        activeRequestId !== null &&
-        (workspaceController?.editorChangeAffectsRender() ?? true)
-      ) {
-        cancelRender("Render cancelled because the source changed.");
-      }
       workspaceController?.handleEditorUpdate(update);
     }),
     EditorView.contentAttributes.of({
@@ -451,18 +444,26 @@ function clearRenderedSvgPages() {
 }
 
 function handleWorkspaceStateChange() {
-  currentLilyPondDocument();
-  if (
-    audioScoreSource &&
-    renderedSvgPages.length > 0 &&
-    !renderedOutputIsCurrent()
-  ) {
-    clearScoreAudio("Render the changed source for playback");
+  const sourceDocument = currentLilyPondDocument();
+  const inputFingerprint = sourceDocument && renderInputFingerprint(
+    lilyPondSnapshot(sourceDocument),
+    workspaceController?.getRenderContext() ?? null,
+  );
+  if (renderedInputFingerprint !== inputFingerprint) {
+    if (audioScoreSource) {
+      clearScoreAudio("Render the changed source for playback");
+    }
+    if (pdfExporting) {
+      pdfExportSequence += 1;
+      pdfExporting = false;
+      addDiagnostic(
+        "warning",
+        "Cancelled PDF export because the render input changed",
+      );
+    }
   }
-  if (activeRequestId !== null) {
-    cancelRender(
-      "Render cancelled because the active file or folder changed.",
-    );
+  if (pendingRender && pendingRender.inputFingerprint !== inputFingerprint) {
+    cancelRender("Render cancelled because its input changed.");
     return;
   }
   updateRenderAvailability();
@@ -1671,14 +1672,6 @@ function currentLilyPondDocument() {
     workspaceRevision += 1;
     clearScoreAudio("Render the changed source for playback");
     scorePlayhead.reset();
-    if (pdfExporting) {
-      pdfExportSequence += 1;
-      pdfExporting = false;
-      addDiagnostic(
-        "warning",
-        "Cancelled PDF export because the LilyPond source changed",
-      );
-    }
   }
   lilyPondDocumentObserved = true;
   lastLilyPondDocument = snapshot;
